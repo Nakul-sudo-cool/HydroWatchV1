@@ -1,0 +1,10 @@
+{
+  "name": "HydroWatch — Everyday Flood Depth Checker",
+  "description": "Upload a street flood photo or pick a Bengaluru location to check water depth in plain English, see which vehicles can safely pass, and spot road dangers — powered exclusively by Gemini 4 Flash.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

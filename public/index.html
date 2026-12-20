@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HydroWatch — Everyday Flood Depth Checker</title>
+  <meta name="description" content="Upload a street flood photo or pick a Bengaluru location to check water depth in plain English, find safe Google Maps alternative routes, and report flooding to BBMP.">
+  <meta property="og:title" content="HydroWatch — Everyday Flood Depth Checker">
+  <meta property="og:description" content="Check street water depth in plain English, find safe Google Maps alternative routes around floods, and report flooding to BBMP.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+Kannada:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/i18n.js" defer></script>
+  <script src="/warning-card.js" defer></script>
+  <script src="/safe-routes.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script type="module" src="/city-alerts.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-workspace" data-i18n="skipLink">Skip to flood checker</a>
+
+  <!-- Top-level Google Maps Quota Notice (shown only on quota exhaustion) -->
+  <div id="gmp-quota-banner" class="gmp-quota-banner" role="status" aria-live="polite" hidden>
+    <span>
+      Google Maps Platform quota reached. If you are the app owner, visit
+      <a
+        href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+        target="_blank"
+        rel="noopener noreferrer"
+      >maps developer site</a>
+      for instructions to update your account.
+    </span>
+  </div>
+
+  <header class="ops-header" role="banner">
+    <div class="header-inner">
+      <div class="brand-block">
+        <span class="brand-emblem" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2.7C12 2.7 5.5 10.2 5.5 14.6a6.5 6.5 0 0 0 13 0C18.5 10.2 12 2.7 12 2.7Z"/>
+            <path d="M9.5 15.2a2.8 2.8 0 0 0 3.2 2.4"/>
+          </svg>
+        </span>
+        <div class="brand-copy">
+          <h1 class="brand-wordmark">HydroWatch</h1>
+          <span class="brand-tagline" data-i18n="brandTagline">Bengaluru Flood Safety &amp; Routing</span>
+        </div>
+      </div>
+
+      <nav class="section-nav" aria-label="Main sections">
+        <button id="nav-tab-checker" class="section-nav-btn is-active" type="button" aria-pressed="true" data-i18n="navChecker">
+          Flood Checker
+        </button>
+        <button id="nav-tab-routes" class="section-nav-btn" type="button" aria-pressed="false" data-i18n="navRoutes">
+          Safe Routes
+        </button>
+        <button id="nav-tab-alerts" class="section-nav-btn" type="button" aria-pressed="false" data-i18n="navAlerts">
+          City Alerts
+        </button>
+        <button id="nav-tab-bbmp" class="section-nav-btn" type="button" aria-pressed="false" data-i18n="navBbmp">
+          Report to BBMP
+        </button>
+      </nav>
+
+      <div class="lang-toggle" role="group" aria-label="Language toggle">
+        <button id="lang-btn-en" class="lang-toggle-btn is-active" type="button" data-lang="en" aria-pressed="true">English</button>
+        <button id="lang-btn-kn" class="lang-toggle-btn" type="button" data-lang="kn" aria-pressed="false">ಕನ್ನಡ</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="global-alert" class="alert-banner" role="alert" aria-live="assertive" hidden>
+    <div class="alert-content">
+      <span class="alert-title">Could not check photo</span>
+      <span id="global-alert-message" class="alert-message"></span>
+    </div>
+    <div class="alert-actions">
+      <button id="alert-retry-btn" class="btn btn-sm btn-primary" type="button" hidden>Try Again</button>
+      <button id="alert-dismiss-btn" class="btn btn-sm btn-ghost" type="button" aria-label="Dismiss message">Dismiss</button>
+    </div>
+  </div>
+
+  <!-- SECTION 1: Flood Checker -->
+  <main id="main-workspace" class="command-grid">
+    <!-- LEFT COLUMN: Photo & Controls -->
+    <section class="visual-deck" aria-label="Flood photo upload and interactive view">
+      <!-- Sample Locations -->
+      <section class="panel presets-panel" aria-labelledby="presets-heading">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 id="presets-heading" data-i18n="presetsHeading">Sample Bengaluru Locations</h2>
+            <span id="presets-status-hint" class="panel-hint" data-i18n="presetsHint">Click any area below to see a live flood check</span>
+          </div>
+        </div>
+        <div id="preset-grid" class="preset-grid" role="list" aria-label="Bengaluru sample flood photos">
+          <div class="preset-skeleton">Loading sample locations...</div>
+        </div>
+      </section>
+
+      <!-- Photo Upload & Options -->
+      <section class="panel controls-panel" aria-labelledby="upload-heading">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 id="upload-heading" data-i18n="uploadHeading">Upload a Flood Photo</h2>
+            <span class="panel-hint" data-i18n="uploadHint">Drop a street photo to check water depth and whether your vehicle can pass</span>
+          </div>
+        </div>
+
+        <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-describedby="dropzone-hint">
+          <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/*" hidden>
+          <div class="dropzone-icon" aria-hidden="true">&#8679;</div>
+          <div class="dropzone-copy">
+            <strong data-i18n="dropzoneTitle">Drop a flood photo here or click to choose</strong>
+            <span id="dropzone-hint" data-i18n="dropzoneHint">JPEG, PNG, or WebP &middot; Large photos are resized automatically</span>
+          </div>
+        </div>
+
+        <div class="calibration-toolbar">
+          <div class="control-group">
+            <label for="anchor-hint-select" data-i18n="anchorLabel">Known Object in Photo (Optional)</label>
+            <select id="anchor-hint-select" name="anchorHint">
+              <option value="" data-i18n="anchorAuto">Detect automatically</option>
+            </select>
+          </div>
+
+          <div class="control-group">
+            <label for="corridor-select" data-i18n="corridorLabel">Area in Bengaluru</label>
+            <div class="corridor-input-row">
+              <select id="corridor-select" name="corridorId">
+                <option value="bengaluru-central">Central Bengaluru (MG Road)</option>
+                <option value="koramangala">Koramangala (4th Block / IRR)</option>
+                <option value="silk-board">Silk Board Junction (ORR)</option>
+                <option value="hebbal-underpass">Hebbal Flyover Underpass</option>
+                <option value="bellandur">Bellandur Lake / Ecospace ORR</option>
+                <option value="kr-market">KR Market / Mysore Rd Flyover</option>
+                <option value="indiranagar">Indiranagar 100ft Rd / Domlur</option>
+              </select>
+              <button id="use-gps-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="useGps" title="Attach your current location">
+                Use My Location
+              </button>
+            </div>
+            <span id="gps-status-pill" class="gps-status-hint" hidden></span>
+          </div>
+
+          <div class="toolbar-actions">
+            <span id="settings-dirty-badge" class="dirty-text" hidden>Settings updated</span>
+            <button id="reanalyze-btn" class="btn btn-primary" type="button" data-i18n="recheckPhoto" disabled>Re-check Photo</button>
+            <button id="clear-btn" class="btn btn-ghost" type="button" data-i18n="clearBtn" hidden>Clear</button>
+          </div>
+        </div>
+
+        <div class="privacy-toolbar" aria-label="Privacy blur and manual measuring tools">
+          <div class="toolbar-switches">
+            <label class="switch-control" for="redact-before-upload-toggle">
+              <input id="redact-before-upload-toggle" type="checkbox" role="switch">
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="switch-text" data-i18n="blurFacesLabel">Blur Faces &amp; Plates First</span>
+            </label>
+
+            <label class="switch-control" for="deep-zoom-toggle" title="Zoom into vehicles or landmarks for a closer check if the first reading is unsure">
+              <input id="deep-zoom-toggle" type="checkbox" role="switch" checked>
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="switch-text" data-i18n="autoZoomLabel">Auto Close-Up Check</span>
+            </label>
+          </div>
+
+          <div class="privacy-actions">
+            <button id="ruler-mode-btn" class="btn btn-ghost btn-sm" type="button" aria-pressed="false" data-i18n="manualMeasure" disabled title="Step 1: Draw a box around an object. Step 2: Click where the water meets it.">
+              Manual Measure
+            </button>
+            <button id="clear-ruler-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="clearMeasure" disabled>
+              Clear Measure
+            </button>
+            <span id="ruler-status-badge" class="inline-note-ok" data-i18n="measuredBadge" hidden>Manually measured</span>
+            <button id="privacy-blur-mode-btn" class="btn btn-ghost btn-sm" type="button" aria-pressed="false" data-i18n="blurArea" disabled>
+              Blur Area
+            </button>
+            <button id="auto-blur-zones-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="autoBlur" disabled>
+              Auto-Blur
+            </button>
+            <button id="undo-blur-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="undoBtn" disabled>
+              Undo
+            </button>
+            <button id="clear-blurs-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="clearBlurs" disabled>
+              Clear Blurs
+            </button>
+            <span id="privacy-redacted-badge" class="inline-note-ok" hidden>Privacy blur applied</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Interactive Photo Stage -->
+      <section class="panel canvas-panel" aria-labelledby="canvas-heading">
+        <div class="canvas-header">
+          <div class="canvas-title-wrap">
+            <h2 id="canvas-heading" data-i18n="canvasHeading">Flood Photo View</h2>
+            <span id="active-source-caption" class="source-caption" data-i18n="noPhotoSelected">No photo selected yet</span>
+          </div>
+
+          <div class="layer-toggles" role="group" aria-label="Show or hide photo overlays">
+            <label class="layer-chip" data-layer="water">
+              <input id="layer-water" type="checkbox" data-layer="water" checked>
+              <span class="swatch swatch-water" aria-hidden="true"></span>
+              <span data-i18n="layerWater">Water Line</span>
+            </label>
+            <label class="layer-chip" data-layer="reference">
+              <input id="layer-reference" type="checkbox" data-layer="reference" checked>
+              <span class="swatch swatch-ref" aria-hidden="true"></span>
+              <span data-i18n="layerRef">Landmarks</span>
+              <span id="count-reference" class="layer-count">0</span>
+            </label>
+            <label class="layer-chip" data-layer="hazard">
+              <input id="layer-hazard" type="checkbox" data-layer="hazard" checked>
+              <span class="swatch swatch-hazard" aria-hidden="true"></span>
+              <span data-i18n="layerHazard">Dangers</span>
+              <span id="count-hazard" class="layer-count">0</span>
+            </label>
+            <label class="layer-chip" data-layer="vehicle">
+              <input id="layer-vehicle" type="checkbox" data-layer="vehicle" checked>
+              <span class="swatch swatch-vehicle" aria-hidden="true"></span>
+              <span data-i18n="layerVehicle">Vehicles</span>
+              <span id="count-vehicle" class="layer-count">0</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="canvas-stage" class="canvas-stage">
+          <div id="canvas-empty-state" class="canvas-empty-state">
+            <p class="empty-title" data-i18n="canvasEmptyTitle">Choose a photo to check flood depth</p>
+            <p class="empty-subtitle" data-i18n="canvasEmptySub">Pick one of the Bengaluru sample locations above or upload a street photo to see water depth, vehicle safety, and local hazards.</p>
+          </div>
+
+          <canvas id="flood-canvas" aria-label="Flood photo with water level and landmark highlights"></canvas>
+
+          <div id="canvas-tooltip" class="canvas-tooltip" role="tooltip" hidden></div>
+
+          <div id="canvas-loading" class="canvas-loading" role="status" aria-live="polite" hidden>
+            <div class="spinner" aria-hidden="true"></div>
+            <p id="loading-stage-text" class="loading-stage-text">Checking water depth...</p>
+            <p id="loading-subtext" class="loading-subtext">Looking at street objects to estimate water height and road safety</p>
+          </div>
+        </div>
+
+        <div class="canvas-footer">
+          <div class="legend-row">
+            <span class="legend-item"><i class="swatch swatch-water" aria-hidden="true"></i> <span data-i18n="layerWater">Water Line</span></span>
+            <span class="legend-item"><i class="swatch swatch-ref" aria-hidden="true"></i> <span data-i18n="layerRef">Measured Object</span></span>
+            <span class="legend-item"><i class="swatch swatch-hazard" aria-hidden="true"></i> <span data-i18n="layerHazard">Road Danger</span></span>
+            <span class="legend-item"><i class="swatch swatch-vehicle" aria-hidden="true"></i> <span data-i18n="layerVehicle">Vehicle</span></span>
+          </div>
+          <span id="spatial-note" class="spatial-note" data-i18n="spatialNoteDefault">Hover or click any box on the photo for details</span>
+        </div>
+      </section>
+    </section>
+
+    <!-- RIGHT COLUMN: Plain-English Safety Results -->
+    <aside class="telemetry-deck" aria-label="Water depth and road safety results" aria-live="polite">
+      <!-- Depth & Risk Hero -->
+      <section class="panel metric-hero-panel" aria-labelledby="telemetry-heading">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 id="telemetry-heading" data-i18n="telemetryHeading">Water Depth &amp; Safety Summary</h2>
+            <p id="analysis-meta-line" class="meta-line" data-i18n="waitingPhoto">Waiting for a photo</p>
+          </div>
+        </div>
+
+        <div id="low-confidence-ruler-prompt" class="ruler-prompt-banner" hidden>
+          <span id="low-confidence-prompt-text">This photo angle is tricky — you can trace an object directly on the photo for a sharper reading.</span>
+          <button id="prompt-ruler-btn" class="btn btn-sm btn-warning" type="button">Measure Manually</button>
+        </div>
+
+        <div class="depth-severity-grid">
+          <div class="depth-readout-card">
+            <span class="metric-label" data-i18n="depthMetricLabel">Estimated Water Depth</span>
+            <p id="depth-everyday-label" class="everyday-depth-label" data-i18n="noReadingYet">No reading yet</p>
+            <div class="depth-numbers">
+              <span id="depth-cm-value" class="depth-cm">--</span>
+              <span class="depth-unit">cm</span>
+              <span id="depth-inches-value" class="depth-inches"></span>
+            </div>
+            <div id="depth-range-value" class="depth-range-readout" data-i18n="depthRangePlaceholder">Estimate range will appear here</div>
+            <div id="terrain-consensus-readout" class="terrain-readout" data-i18n="terrainPlaceholder">Area details will appear after checking a photo</div>
+
+            <div class="depth-ruler-wrap" aria-label="Water depth gauge from 0 to 100 centimeters">
+              <div class="depth-ruler-bar">
+                <div id="depth-fill" class="depth-fill" style="width: 0%;"></div>
+                <span class="ruler-tick" style="left: 10%;" title="10 cm — Ankle level"></span>
+                <span class="ruler-tick" style="left: 30%;" title="30 cm — Shin to knee level"></span>
+                <span class="ruler-tick" style="left: 60%;" title="60 cm — Thigh to waist level"></span>
+                <div id="depth-needle" class="depth-needle" style="left: 0%;"></div>
+              </div>
+              <div class="ruler-labels">
+                <span>0 cm</span>
+                <span>Ankle (10)</span>
+                <span>Knee (45)</span>
+                <span>Waist (90+)</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="severity-card" class="severity-card" data-tier="0">
+            <div class="severity-top-row">
+              <span class="metric-label" data-i18n="roadRiskLabel">Road Risk Level</span>
+              <span id="severity-tier-badge" class="severity-level-text" data-i18n="waitingStatus">Waiting</span>
+            </div>
+            <div class="tier-segments" aria-label="4-level road risk meter">
+              <div class="tier-seg" data-tier="1"><span data-i18n="tierLow">Low</span></div>
+              <div class="tier-seg" data-tier="2"><span data-i18n="tierModerate">Moderate</span></div>
+              <div class="tier-seg" data-tier="3"><span data-i18n="tierHigh">High</span></div>
+              <div class="tier-seg" data-tier="4"><span data-i18n="tierExtreme">Extreme</span></div>
+            </div>
+            <p id="severity-status-text" class="severity-status" data-i18n="pickSamplePrompt">Pick a sample or upload a photo to check road safety.</p>
+            <p id="severity-description" class="severity-description" data-i18n="plainAdvicePrompt">You will see plain advice on whether it is safe to cross.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Can My Vehicle Pass? -->
+      <section class="panel clearance-panel" aria-labelledby="clearance-heading">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 id="clearance-heading" data-i18n="clearanceHeading">Can My Vehicle Pass?</h2>
+            <span class="panel-hint" data-i18n="clearanceHint">Clear go / no-go guidance based on safe wading height for each vehicle type</span>
+          </div>
+        </div>
+        <div id="vehicle-clearance-grid" class="clearance-grid">
+          <div class="empty-inline" data-i18n="clearanceEmpty">Vehicle safety guidance will appear here after checking a photo.</div>
+        </div>
+      </section>
+
+      <!-- Watch Out For & Scene Summary -->
+      <section class="panel hazards-panel" aria-labelledby="hazards-heading">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 id="hazards-heading" data-i18n="hazardsHeading">Watch Out For</h2>
+            <span class="panel-hint" data-i18n="hazardsHint">Hidden street dangers and what we spotted in the photo</span>
+          </div>
+        </div>
+        <div id="hazards-list" class="hazard-chips">
+          <span class="empty-inline" data-i18n="hazardsEmpty">No dangers checked yet.</span>
+        </div>
+        <div id="visual-observations" class="observations-box" data-i18n="observationsEmpty">
+          A plain-English summary of what is visible in the photo will appear here.
+        </div>
+      </section>
+
+      <!-- How We Measured It -->
+      <section class="panel anchors-panel" aria-labelledby="anchors-heading">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 id="anchors-heading" data-i18n="anchorsHeading">How We Measured It</h2>
+            <span class="panel-hint" data-i18n="anchorsHint">Everyday street objects used to judge depth &middot; Hover or click to highlight on the photo</span>
+          </div>
+        </div>
+        <div id="detected-anchor-summary" class="detected-anchor-summary" hidden></div>
+        <div id="reference-objects-list" class="reference-list">
+          <div class="empty-inline" data-i18n="anchorsEmpty">Measured street objects will appear here after checking a photo.</div>
+        </div>
+      </section>
+
+      <!-- Safety Tips -->
+      <section class="panel advisories-panel" aria-labelledby="advisories-heading">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 id="advisories-heading" data-i18n="advisoriesHeading">Safety Tips</h2>
+            <span class="panel-hint" data-i18n="advisoriesHint">Practical steps for drivers, walkers, and local transit</span>
+          </div>
+        </div>
+        <div id="advisories-list" class="advisories-list">
+          <div class="empty-inline" data-i18n="advisoriesEmpty">Helpful safety steps will appear here after checking a photo.</div>
+        </div>
+      </section>
+
+      <!-- Next Actions: Safe Routes, City Alerts & BBMP -->
+      <section class="panel next-actions-panel" aria-label="Take action on this flood">
+        <div class="next-actions-grid next-actions-three">
+          <div class="next-action-card">
+            <div>
+              <h3 data-i18n="nextRoutesTitle">Avoid This Flood</h3>
+              <p class="panel-hint" data-i18n="nextRoutesSub">Find flood-free alternative routes on Google Maps.</p>
+            </div>
+            <button id="goto-routes-section-btn" class="btn btn-primary" type="button" data-i18n="nextRoutesBtn">
+              Find Safe Routes &rarr;
+            </button>
+          </div>
+          <div class="next-action-card">
+            <div>
+              <h3 data-i18n="nextAlertsTitle">City Alerts &amp; Warning Card</h3>
+              <p class="panel-hint" data-i18n="nextAlertsSub">Post to the live city feed or send on WhatsApp &amp; SMS.</p>
+            </div>
+            <button id="goto-alerts-section-btn" class="btn btn-ghost" type="button" data-i18n="nextAlertsBtn">
+              Share Flood Alert &rarr;
+            </button>
+          </div>
+          <div class="next-action-card">
+            <div>
+              <h3 data-i18n="nextBbmpTitle">Report to BBMP</h3>
+              <p class="panel-hint" data-i18n="nextBbmpSub">Generate a complaint draft with this photo&rsquo;s details.</p>
+            </div>
+            <button id="goto-bbmp-section-btn" class="btn btn-ghost" type="button" data-i18n="nextBbmpBtn">
+              Report Flood &rarr;
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Share & Export Map Data -->
+      <section class="panel geojson-panel" aria-labelledby="geojson-heading">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 id="geojson-heading" data-i18n="geojsonHeading">Share &amp; Export Map Data</h2>
+            <span id="geojson-status-readout" class="panel-hint" data-i18n="geojsonHint">Download or share flood markers for navigation apps</span>
+          </div>
+        </div>
+
+        <div class="geojson-controls">
+          <div class="control-group geojson-filter-group">
+            <label for="geojson-severity-select" data-i18n="geojsonFilterLabel">Show Risk Levels</label>
+            <select id="geojson-severity-select" name="minSeverity">
+              <option value="">All reports</option>
+              <option value="Moderate">Moderate and higher</option>
+              <option value="Severe">High and extreme only</option>
+              <option value="Critical">Extreme danger only</option>
+            </select>
+          </div>
+
+          <div class="geojson-actions">
+            <button id="preview-geojson-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="previewData">
+              Preview Data
+            </button>
+            <button id="copy-geojson-url-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="copyLink">
+              Copy Link
+            </button>
+            <button id="download-geojson-btn" class="btn btn-primary btn-sm" type="button" data-i18n="downloadMapFile">
+              Download Map File
+            </button>
+            <button id="reset-db-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="clearSavedReports" title="Clear saved reports from this session">
+              Clear Saved Reports
+            </button>
+          </div>
+        </div>
+
+        <div id="geojson-preview-wrap" class="geojson-preview-wrap" hidden>
+          <div class="geojson-preview-header">
+            <span id="geojson-preview-meta" class="geojson-preview-meta">Map data preview</span>
+            <button id="close-geojson-preview-btn" class="btn btn-ghost btn-sm" type="button">
+              Close
+            </button>
+          </div>
+          <pre id="geojson-preview-code" class="geojson-preview-code"></pre>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- SECTION 2: Google Maps Safe Alternative Routes -->
+  <section id="safe-routes-section" class="page-section" aria-labelledby="safe-routes-heading" hidden>
+    <div class="section-topbar">
+      <div>
+        <h2 id="safe-routes-heading" class="page-title" data-i18n="routesTitle">Safe Alternative Routes</h2>
+        <p class="page-subtitle" data-i18n="routesSubtitle">Compare live Google Maps alternatives across Bengaluru, spot flooded junctions along the way, and launch turn-by-turn navigation on the clearest route.</p>
+      </div>
+      <button id="back-from-routes-btn" class="btn btn-ghost" type="button" data-i18n="backToChecker">
+        &larr; Back to Flood Checker
+      </button>
+    </div>
+
+    <div id="route-scanned-flood-banner" class="scanned-flood-banner" hidden>
+      <span id="route-scanned-flood-text"></span>
+    </div>
+
+    <div class="routes-workspace-grid">
+      <!-- Left: Route Planner & Ranked Alternatives -->
+      <div class="routes-sidebar">
+        <section class="panel route-planner-panel" aria-label="Route planner">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h3 data-i18n="planTripHeading">Plan Your Trip</h3>
+              <span class="panel-hint" data-i18n="planTripHint">Search Bengaluru places or pick a quick commute below</span>
+            </div>
+          </div>
+
+          <div class="route-inputs-stack">
+            <div class="route-field-block">
+              <div class="route-field-header">
+                <label data-i18n="startLabel">Starting Point</label>
+                <div class="route-field-tools">
+                  <button id="route-use-gps-btn" class="btn-inline-copy" type="button" data-i18n="useGps">Use My Location</button>
+                  <button id="route-swap-btn" class="btn-inline-copy" type="button" data-i18n="swapBtn">Swap</button>
+                </div>
+              </div>
+              <div id="route-origin-slot" class="autocomplete-slot"></div>
+              <span id="route-origin-selected" class="route-selected-caption">Search above or click &ldquo;Use My Location&rdquo;</span>
+            </div>
+
+            <div class="route-field-block">
+              <div class="route-field-header">
+                <label data-i18n="destLabel">Destination</label>
+              </div>
+              <div id="route-dest-slot" class="autocomplete-slot"></div>
+              <span id="route-dest-selected" class="route-selected-caption">Search a Bengaluru destination above</span>
+            </div>
+          </div>
+
+          <div class="route-mode-row" role="group" aria-label="Travel mode">
+            <button class="route-mode-btn is-active" type="button" data-route-mode="DRIVING" aria-pressed="true" data-i18n="modeCar">Car / SUV</button>
+            <button class="route-mode-btn" type="button" data-route-mode="TWO_WHEELER" aria-pressed="false" data-i18n="modeTwoWheeler">Two-Wheeler</button>
+            <button class="route-mode-btn" type="button" data-route-mode="WALKING" aria-pressed="false" data-i18n="modeWalk">Walk</button>
+          </div>
+
+          <div class="route-modifiers-row">
+            <label class="checkbox-inline">
+              <input id="route-avoid-tolls" type="checkbox">
+              <span data-i18n="avoidTolls">Avoid tolls</span>
+            </label>
+            <label class="checkbox-inline">
+              <input id="route-avoid-highways" type="checkbox">
+              <span data-i18n="avoidHighways">Avoid highways</span>
+            </label>
+          </div>
+
+          <div class="route-submit-row">
+            <button id="find-safe-routes-btn" class="btn btn-primary" type="button" data-i18n="findSafeRoutes">
+              Find Safe Routes
+            </button>
+            <button id="try-flood-detour-btn" class="btn btn-warning" type="button" data-i18n="tryDetour" hidden>
+              Try Flood-Bypass Detour
+            </button>
+          </div>
+
+          <div class="quick-trips-block">
+            <span class="quick-trips-label" data-i18n="quickTripsLabel">Quick Bengaluru Routes</span>
+            <div id="route-quick-trips" class="quick-trips-row"></div>
+          </div>
+
+          <p id="safe-routes-status" class="routes-status-msg" hidden></p>
+        </section>
+
+        <!-- Ranked Route Options -->
+        <section class="panel route-results-panel" aria-label="Alternative route options">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h3 data-i18n="routeOptionsHeading">Route Options</h3>
+              <span class="panel-hint" data-i18n="routeOptionsHint">Ranked from clearest of floods to most exposed &middot; Click any route to inspect</span>
+            </div>
+          </div>
+
+          <div id="route-cards-list" class="route-cards-list">
+            <div class="empty-inline" data-i18n="routeOptionsEmpty">Choose a start point and destination, then click Find Safe Routes.</div>
+          </div>
+
+          <div class="route-nav-launch">
+            <a id="open-gmaps-nav-link" class="btn btn-primary" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" data-i18n="openGmapsNav" hidden>
+              Start Turn-by-Turn in Google Maps &nearr;
+            </a>
+          </div>
+
+          <div id="route-steps-wrap" class="route-steps-wrap" hidden>
+            <h4 id="route-steps-title" class="route-steps-title">Turn-by-Turn Directions</h4>
+            <ol id="route-steps-list" class="route-steps-list"></ol>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right: Interactive Google Map -->
+      <section class="panel routes-map-panel" aria-label="Interactive Google Map with flood zones and alternative routes">
+        <div class="map-panel-header">
+          <div>
+            <h3 data-i18n="liveMapHeading">Live Bengaluru Flood &amp; Route Map</h3>
+            <span id="route-flood-zones-count" class="panel-hint">Showing reported flood zones on Google Maps</span>
+          </div>
+          <div class="map-legend">
+            <span class="legend-item"><i class="map-dot dot-clear"></i> <span data-i18n="legendClear">Clear Route</span></span>
+            <span class="legend-item"><i class="map-dot dot-caution"></i> <span data-i18n="legendCaution">Near Flood</span></span>
+            <span class="legend-item"><i class="map-dot dot-flood"></i> <span data-i18n="legendFlood">Flooded Zone</span></span>
+          </div>
+        </div>
+        <div id="safe-routes-map" class="safe-routes-map" role="region" aria-label="Google Maps alternative routes"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- SECTION 3: Dedicated City Alerts & WhatsApp/SMS Warning Card -->
+  <section id="city-alerts-section" class="page-section" aria-labelledby="city-alerts-heading" hidden>
+    <div class="section-topbar">
+      <div>
+        <h2 id="city-alerts-heading" class="page-title" data-i18n="alertsTitle">City Alerts &amp; Warning Card</h2>
+        <p class="page-subtitle" data-i18n="alertsSubtitle">Share one-click flood warnings with family and neighbors on WhatsApp or SMS, and view or confirm live flood reports across Bengaluru.</p>
+      </div>
+      <button id="back-from-alerts-btn" class="btn btn-ghost" type="button" data-i18n="backToChecker">
+        &larr; Back to Flood Checker
+      </button>
+    </div>
+
+    <!-- Google Sign-In & Live Publish Bar -->
+    <section class="panel alerts-auth-publish-bar" aria-label="Share scan to Bengaluru live flood feed">
+      <div class="alerts-auth-row">
+        <span id="alerts-auth-status" class="alerts-auth-status" data-i18n="authSignedOutHint">
+          Sign in with Google to post a live flood report or confirm road conditions.
+        </span>
+        <div class="alerts-auth-buttons">
+          <button id="alerts-google-signin-btn" class="btn btn-primary btn-sm" type="button" data-i18n="authSignInBtn">
+            Sign in with Google
+          </button>
+          <button id="alerts-google-signout-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="authSignOutBtn" hidden>
+            Sign Out
+          </button>
+        </div>
+      </div>
+
+      <div class="alerts-publish-row">
+        <div class="alerts-publish-info">
+          <strong data-i18n="publishPanelHeading">Post Current Check to Live City Feed</strong>
+          <p id="alerts-publish-summary" class="panel-hint" data-i18n="publishNoScanHint">
+            Check or upload a flood photo in Flood Checker first, or select an area to share.
+          </p>
+        </div>
+        <div class="alerts-publish-inputs">
+          <input id="alerts-publish-landmark" type="text" data-i18n-placeholder="landmarkPlaceholder" placeholder="e.g., Near Ecospace Gate 2 / Silk Board service road">
+          <button id="alerts-publish-btn" class="btn btn-primary" type="button" data-i18n="publishBtn" disabled>
+            Post Live Flood Alert
+          </button>
+        </div>
+      </div>
+      <p id="alerts-publish-feedback" class="alerts-feedback" hidden></p>
+    </section>
+
+    <div class="alerts-workspace-grid">
+      <!-- Left: One-Click WhatsApp, SMS & PNG Warning Card -->
+      <section class="panel warning-card-panel" aria-labelledby="warning-card-heading">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h3 id="warning-card-heading" data-i18n="warningCardHeading">WhatsApp &amp; SMS Warning Card</h3>
+            <span class="panel-hint" data-i18n="warningCardHint">Ready-to-send commuter alert built from your scan or any live city report</span>
+          </div>
+          <span id="warning-card-source-label" class="warning-source-label">Preview warning card</span>
+        </div>
+
+        <div class="warning-card-preview-box">
+          <div class="warning-preview-top">
+            <span id="warning-preview-depth" class="warning-preview-depth">~28 cm</span>
+            <span id="warning-preview-severity" class="warning-preview-sev" data-tier="2">Moderate Risk</span>
+          </div>
+          <h4 id="warning-preview-location" class="warning-preview-loc">MG Road / Central Bengaluru</h4>
+          <p id="warning-preview-sub" class="warning-preview-sub">Bengaluru Urban</p>
+          <p id="warning-preview-vehicles" class="warning-preview-vehicles">Vehicle guidance ready</p>
+        </div>
+
+        <div class="control-group warning-field-group">
+          <label for="warning-card-landmark" data-i18n="landmarkInputLabel">Landmark / Cross-Road Note (Optional)</label>
+          <input id="warning-card-landmark" type="text" data-i18n-placeholder="landmarkPlaceholder" placeholder="e.g., Near Ecospace Gate 2 / Silk Board service road">
+        </div>
+
+        <div class="control-group warning-field-group">
+          <label for="warning-message-preview" data-i18n="messagePreviewLabel">Message Text Preview</label>
+          <textarea id="warning-message-preview" rows="8" readonly></textarea>
+        </div>
+
+        <div class="warning-share-actions">
+          <a id="share-whatsapp-link" class="btn btn-whatsapp" href="https://wa.me/?text=" target="_blank" rel="noopener noreferrer" data-i18n="sendWhatsapp">
+            Send on WhatsApp
+          </a>
+          <a id="share-sms-link" class="btn btn-sms" href="sms:?&body=" data-i18n="sendSms">
+            Send via SMS
+          </a>
+          <button id="copy-warning-btn" class="btn btn-ghost" type="button" data-i18n="copyAlertText">
+            Copy Alert Text
+          </button>
+          <button id="download-warning-card-btn" class="btn btn-primary" type="button" data-i18n="savePngCard">
+            Save Warning Card (PNG)
+          </button>
+        </div>
+        <p id="warning-share-feedback" class="alerts-feedback" hidden></p>
+      </section>
+
+      <!-- Right: Live Shared City Flood Feed -->
+      <section class="panel live-feed-panel" aria-labelledby="live-feed-heading">
+        <div class="panel-header live-feed-header">
+          <div class="panel-title-group">
+            <h3 id="live-feed-heading" data-i18n="liveFeedHeading">Live Bengaluru Flood Feed</h3>
+            <span class="panel-hint" data-i18n="liveFeedHint">Real-time flood points shared by commuters &middot; Active points are avoided in Safe Routes</span>
+          </div>
+          <span id="live-feed-count" class="live-feed-count">0 active</span>
+        </div>
+
+        <div class="alerts-filter-row" role="group" aria-label="Filter city flood reports">
+          <button class="alerts-filter-btn is-active" type="button" data-alerts-filter="all" aria-pressed="true" data-i18n="filterAll">All</button>
+          <button class="alerts-filter-btn" type="button" data-alerts-filter="active" aria-pressed="false" data-i18n="filterActive">Active Only</button>
+          <button class="alerts-filter-btn" type="button" data-alerts-filter="cleared" aria-pressed="false" data-i18n="filterCleared">Cleared</button>
+        </div>
+
+        <div id="live-alerts-feed-list" class="live-alerts-feed-list">
+          <div class="empty-inline">Connecting to shared Bengaluru flood feed...</div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <!-- SECTION 4: Report Flood to BBMP -->
+  <section id="bbmp-report-section" class="page-section" aria-labelledby="bbmp-heading" hidden>
+    <div class="section-topbar">
+      <div>
+        <h2 id="bbmp-heading" class="page-title" data-i18n="bbmpTitle">Report Flood to BBMP</h2>
+        <p class="page-subtitle" data-i18n="bbmpSubtitle">Review the details gathered from your scanned photo, check the BBMP website, and open BBMP Sahaaya to file your complaint.</p>
+      </div>
+      <button id="back-to-checker-btn" class="btn btn-ghost" type="button" data-i18n="backToChecker">
+        &larr; Back to Flood Checker
+      </button>
+    </div>
+
+    <div class="bbmp-page-grid">
+      <!-- Left: Scanned Photo Context & BBMP Website Check -->
+      <div class="bbmp-side-stack">
+        <section class="panel bbmp-context-panel" aria-label="Scanned photo summary">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h3 data-i18n="bbmpEvidenceTitle">Scanned Flood Evidence</h3>
+              <span id="bbmp-evidence-subtitle" class="panel-hint" data-i18n="bbmpEvidenceHint">Details automatically pulled from your last scan</span>
+            </div>
+          </div>
+
+          <div id="bbmp-photo-preview-wrap" class="bbmp-photo-preview-wrap">
+            <img id="bbmp-photo-preview" class="bbmp-photo-preview" alt="Scanned flood photo preview" hidden>
+            <div id="bbmp-photo-empty" class="bbmp-photo-empty">
+              <p data-i18n="bbmpPhotoEmptyTitle">No flood photo scanned yet.</p>
+              <span data-i18n="bbmpPhotoEmptySub">You can still type your complaint manually on the right, or go back to Flood Checker to scan a photo first.</span>
+            </div>
+          </div>
+
+          <div id="bbmp-scan-summary" class="bbmp-scan-summary" hidden>
+            <div class="bbmp-summary-item">
+              <span class="bbmp-summary-label">Water Depth</span>
+              <strong id="bbmp-summary-depth">--</strong>
+            </div>
+            <div class="bbmp-summary-item">
+              <span class="bbmp-summary-label">Road Risk</span>
+              <strong id="bbmp-summary-risk">--</strong>
+            </div>
+            <div class="bbmp-summary-item bbmp-summary-wide">
+              <span class="bbmp-summary-label">Area &amp; Ward</span>
+              <strong id="bbmp-summary-area">--</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel bbmp-check-panel" aria-label="BBMP website check and steps">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h3 data-i18n="bbmpPortalHeading">BBMP Sahaaya Website</h3>
+              <span class="panel-hint" data-i18n="bbmpPortalHint">Official Bengaluru flood &amp; drain complaint portal &middot; 24/7 Helpline: 1533</span>
+            </div>
+          </div>
+
+          <div class="bbmp-portal-bar">
+            <p id="bbmp-portal-status" class="bbmp-portal-status">
+              Click &ldquo;Check BBMP Website&rdquo; to verify that BBMP Sahaaya (nammabengaluru.org.in) is online.
+            </p>
+            <button id="check-bbmp-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="checkBbmpBtn">
+              Check BBMP Website
+            </button>
+          </div>
+
+          <ol class="bbmp-steps-list">
+            <li>Review the pre-filled details on the right and add a nearby landmark.</li>
+            <li>Click <strong>Save Photo to Attach</strong> if you want to upload the flood photo on BBMP.</li>
+            <li>Click <strong>Open BBMP Complaint Portal</strong> — your complaint text is copied automatically so you can paste and submit it.</li>
+          </ol>
+        </section>
+      </div>
+
+      <!-- Right: Editable Complaint Form -->
+      <section class="panel bbmp-form-panel" aria-label="BBMP flood complaint draft">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h3 data-i18n="bbmpDraftHeading">Flood Complaint Draft</h3>
+            <span class="panel-hint" data-i18n="bbmpDraftHint">Edit any field below before copying or opening the BBMP portal</span>
+          </div>
+        </div>
+
+        <div class="bbmp-form-grid">
+          <div class="control-group">
+            <label for="bbmp-category-input" data-i18n="bbmpCategoryLabel">Suggested BBMP Category</label>
+            <input id="bbmp-category-input" type="text" value="Storm Water Drain — Road Waterlogging &amp; Flooding" placeholder="e.g., Storm Water Drain / Waterlogging">
+          </div>
+
+          <div class="control-group">
+            <label for="bbmp-area-input" data-i18n="bbmpAreaLabel">Area, Ward &amp; GPS</label>
+            <input id="bbmp-area-input" type="text" placeholder="Scan a photo or type the Bengaluru area and ward">
+          </div>
+
+          <div class="control-group bbmp-field-full">
+            <label for="bbmp-landmark-input" data-i18n="bbmpLandmarkLabel">Nearest Landmark or Cross Road (Type Manually)</label>
+            <input id="bbmp-landmark-input" type="text" placeholder="e.g., Opposite Ecospace Gate 2, near bus stop">
+          </div>
+
+          <div class="control-group bbmp-field-full">
+            <div class="bbmp-label-row">
+              <label for="bbmp-subject-input" data-i18n="bbmpSubjectLabel">Complaint Subject</label>
+              <button id="copy-bbmp-subject-btn" class="btn-inline-copy" type="button" data-i18n="copySubject">Copy subject</button>
+            </div>
+            <input id="bbmp-subject-input" type="text" placeholder="Flood complaint subject will fill in after scanning a photo">
+          </div>
+
+          <div class="control-group bbmp-field-full">
+            <div class="bbmp-label-row">
+              <label for="bbmp-description-input" data-i18n="bbmpDetailsLabel">Complaint Details (Ready to Paste on BBMP Website)</label>
+              <button id="copy-bbmp-desc-btn" class="btn-inline-copy" type="button" data-i18n="copyDetails">Copy details</button>
+            </div>
+            <textarea id="bbmp-description-input" rows="10" placeholder="Scan a flood photo to auto-fill water depth, vehicle impact, dangers, and location — or type your own details here."></textarea>
+          </div>
+        </div>
+
+        <div class="bbmp-actions">
+          <button id="copy-bbmp-all-btn" class="btn btn-ghost" type="button" data-i18n="copyFullTicket">
+            Copy Full Ticket
+          </button>
+          <button id="download-bbmp-photo-btn" class="btn btn-ghost" type="button" data-i18n="savePhotoAttach" disabled>
+            Save Photo to Attach
+          </button>
+          <a id="open-bbmp-portal-btn" class="btn btn-primary" href="https://nammabengaluru.org.in/" target="_blank" rel="noopener noreferrer" data-i18n="openBbmpPortal">
+            Open BBMP Complaint Portal &nearr;
+          </a>
+        </div>
+        <p id="bbmp-action-feedback" class="bbmp-feedback" hidden></p>
+      </section>
+    </div>
+  </section>
+</body>
+</html>

@@ -1,0 +1,192 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Security Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid is string;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidFloodReport(data) {
+      return data.keys().hasAll([
+          'location',
+          'ward',
+          'corridorId',
+          'lat',
+          'lng',
+          'depthCm',
+          'severityLevel',
+          'severityTier',
+          'everydayDepthLabel',
+          'passableFor',
+          'impassableFor',
+          'summary',
+          'status',
+          'stillFloodedCount',
+          'clearedCount',
+          'authorUid',
+          'authorName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'location',
+          'ward',
+          'corridorId',
+          'lat',
+          'lng',
+          'depthCm',
+          'severityLevel',
+          'severityTier',
+          'everydayDepthLabel',
+          'passableFor',
+          'impassableFor',
+          'summary',
+          'landmarkNote',
+          'status',
+          'stillFloodedCount',
+          'clearedCount',
+          'authorUid',
+          'authorName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 140
+        && data.ward is string && data.ward.size() <= 120
+        && data.corridorId is string && data.corridorId.size() >= 1 && data.corridorId.size() <= 64
+        && isValidId(data.corridorId)
+        && data.lat is number && data.lat >= 12.6 && data.lat <= 13.35
+        && data.lng is number && data.lng >= 77.2 && data.lng <= 78.0
+        && data.depthCm is number && data.depthCm >= 0 && data.depthCm <= 500
+        && data.severityLevel is string && data.severityLevel.size() <= 24
+        && data.severityLevel in ['Minimal', 'Moderate', 'Severe', 'Critical']
+        && data.severityTier is int && data.severityTier >= 1 && data.severityTier <= 4
+        && data.everydayDepthLabel is string && data.everydayDepthLabel.size() >= 2 && data.everydayDepthLabel.size() <= 80
+        && data.passableFor is list && data.passableFor.size() <= 6
+        && (data.passableFor.size() == 0 || data.passableFor[0] is string)
+        && data.impassableFor is list && data.impassableFor.size() <= 6
+        && (data.impassableFor.size() == 0 || data.impassableFor[0] is string)
+        && data.summary is string && data.summary.size() <= 400
+        && (!('landmarkNote' in data) || (data.landmarkNote is string && data.landmarkNote.size() <= 160))
+        && data.status is string && data.status.size() <= 16 && data.status in ['active', 'cleared']
+        && data.stillFloodedCount is int && data.stillFloodedCount >= 0 && data.stillFloodedCount <= 100000
+        && data.clearedCount is int && data.clearedCount >= 0 && data.clearedCount <= 100000
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFloodVote(data) {
+      return data.keys().hasAll(['vote', 'voterUid', 'updatedAt'])
+        && data.keys().hasOnly(['vote', 'voterUid', 'updatedAt'])
+        && data.vote is string && data.vote.size() <= 20 && data.vote in ['still_flooded', 'cleared']
+        && data.voterUid is string && data.voterUid.size() >= 1 && data.voterUid.size() <= 128
+        && isValidId(data.voterUid)
+        && data.updatedAt is timestamp;
+    }
+
+    // Shared Live City Flood Reports (Zero-PII Public Hazard Telemetry)
+    match /floodReports/{reportId} {
+      // Publicly readable city hazard status; list enforces valid server timestamp domain (matches single-field createdAt query)
+      allow get: if isValidId(reportId);
+      allow list: if resource.data.createdAt > timestamp.date(2020, 1, 1);
+
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidFloodReport(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().stillFloodedCount == 1
+        && incoming().clearedCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidFloodReport(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Author updates landmark note or marks own active report cleared
+          (
+            request.auth.uid == existing().authorUid
+            && existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['landmarkNote', 'status', 'updatedAt'])
+          )
+          ||
+          // Action 2: Verified commuter casts a single atomic confirmation vote
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['stillFloodedCount', 'clearedCount', 'status', 'updatedAt'])
+            && !exists(/databases/$(database)/documents/floodReports/$(reportId)/votes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/floodReports/$(reportId)/votes/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/floodReports/$(reportId)/votes/$(request.auth.uid)).data.voterUid == request.auth.uid
+            && (
+              (
+                getAfter(/databases/$(database)/documents/floodReports/$(reportId)/votes/$(request.auth.uid)).data.vote == 'still_flooded'
+                && incoming().stillFloodedCount == existing().stillFloodedCount + 1
+                && incoming().clearedCount == existing().clearedCount
+                && incoming().status == 'active'
+              )
+              ||
+              (
+                getAfter(/databases/$(database)/documents/floodReports/$(reportId)/votes/$(request.auth.uid)).data.vote == 'cleared'
+                && incoming().clearedCount == existing().clearedCount + 1
+                && incoming().stillFloodedCount == existing().stillFloodedCount
+                && incoming().status in ['active', 'cleared']
+              )
+            )
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(reportId)
+        && existing().authorUid == request.auth.uid;
+
+      // Subcollection: 1 confirmation vote per verified commuter per report
+      match /votes/{userId} {
+        allow get: if isValidId(reportId)
+          && isValidId(userId)
+          && isSignedIn()
+          && request.auth.uid == userId;
+        allow list: if isSignedIn()
+          && resource.data.voterUid == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(reportId)
+          && isValidId(userId)
+          && userId == request.auth.uid
+          && isValidFloodVote(incoming())
+          && incoming().voterUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/floodReports/$(reportId))
+          && getAfter(/databases/$(database)/documents/floodReports/$(reportId)).data.updatedAt == request.time;
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,162 @@
+{
+  "entities": {
+    "FloodReport": {
+      "title": "FloodReport",
+      "description": "Shared Bengaluru urban flood alert published by commuters with verified depth, severity, and vehicle passability.",
+      "type": "object",
+      "properties": {
+        "location": {
+          "type": "string",
+          "description": "Street or junction name in Bengaluru.",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "ward": {
+          "type": "string",
+          "description": "BBMP ward label.",
+          "maxLength": 120
+        },
+        "corridorId": {
+          "type": "string",
+          "description": "Corridor identifier.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "lat": {
+          "type": "number",
+          "description": "Latitude coordinate in Bengaluru."
+        },
+        "lng": {
+          "type": "number",
+          "description": "Longitude coordinate in Bengaluru."
+        },
+        "depthCm": {
+          "type": "number",
+          "description": "Estimated water depth in centimeters."
+        },
+        "severityLevel": {
+          "type": "string",
+          "enum": ["Minimal", "Moderate", "Severe", "Critical"],
+          "description": "Plain-English severity tier name."
+        },
+        "severityTier": {
+          "type": "integer",
+          "description": "Numeric severity tier (1 to 4)."
+        },
+        "everydayDepthLabel": {
+          "type": "string",
+          "description": "Plain comparison (e.g., Ankle Deep, Knee Deep).",
+          "maxLength": 80
+        },
+        "passableFor": {
+          "type": "array",
+          "description": "Vehicle classes safe to pass."
+        },
+        "impassableFor": {
+          "type": "array",
+          "description": "Vehicle classes that should avoid the road."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Plain commuter observation summary (no PII).",
+          "maxLength": 400
+        },
+        "landmarkNote": {
+          "type": "string",
+          "description": "Optional cross-road or landmark hint.",
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "cleared"],
+          "description": "Current community status of the waterlogging."
+        },
+        "stillFloodedCount": {
+          "type": "integer",
+          "description": "Count of commuter confirmations that road is still flooded."
+        },
+        "clearedCount": {
+          "type": "integer",
+          "description": "Count of commuter confirmations that water has cleared."
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the reporting commuter.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "description": "First name or public display label (no email or phone).",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "location",
+        "ward",
+        "corridorId",
+        "lat",
+        "lng",
+        "depthCm",
+        "severityLevel",
+        "severityTier",
+        "everydayDepthLabel",
+        "passableFor",
+        "impassableFor",
+        "summary",
+        "status",
+        "stillFloodedCount",
+        "clearedCount",
+        "authorUid",
+        "authorName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FloodVote": {
+      "title": "FloodVote",
+      "description": "Per-user confirmation whether a reported Bengaluru flood spot is still flooded or cleared.",
+      "type": "object",
+      "properties": {
+        "vote": {
+          "type": "string",
+          "enum": ["still_flooded", "cleared"],
+          "description": "Confirmation vote."
+        },
+        "voterUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the voting commuter.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server vote timestamp."
+        }
+      },
+      "required": ["vote", "voterUid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/floodReports/{reportId}": {
+      "schema": { "$ref": "#/entities/FloodReport" },
+      "description": "Shared live Bengaluru flood reports visible across all commuters."
+    },
+    "/floodReports/{reportId}/votes/{userId}": {
+      "schema": { "$ref": "#/entities/FloodVote" },
+      "description": "One status confirmation per signed-in commuter per flood report."
+    }
+  }
+}

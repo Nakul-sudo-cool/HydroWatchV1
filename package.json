@@ -1,0 +1,32 @@
+{
+  "name": "hydrowatch",
+  "version": "1.0.0",
+  "description": "HydroWatch — Everyday Flood Depth Checker powered by Gemini 4 Flash",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node --check server.js && node --check lib/gemini-vision.js && node --check lib/ollama-vision.js && node --check lib/depth-calibration.js && node --check lib/geojson.js && node --check lib/terrain.js && node --check lib/sample-data.js && node --check public/i18n.js && node --check public/warning-card.js && node --check public/safe-routes.js && node --check public/app.js && node --input-type=module --check < public/city-alerts.js",
+    "lint": "node --check server.js && node --check lib/gemini-vision.js && node --check lib/ollama-vision.js && node --check lib/depth-calibration.js && node --check lib/geojson.js && node --check lib/terrain.js && node --check lib/sample-data.js && node --check public/i18n.js && node --check public/warning-card.js && node --check public/safe-routes.js && node --check public/app.js && node --input-type=module --check < public/city-alerts.js",
+    "test": "node test/unit_m4_alerts_i18n.js",
+    "test:alerts": "node test/unit_m4_alerts_i18n.js",
+    "test:unit": "node test/unit_m1.js && node test/unit_m2.js && node test/unit_m3.js",
+    "test:benchmark": "node test/benchmark_accuracy.js"
+  },
+  "keywords": [
+    "hydrowatch",
+    "urban-flood",
+    "depth-calibration",
+    "bengaluru",
+    "gemini",
+    "gemini-4-hydrogen"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@google/genai": "^3.9.0"
+  },
+  "devDependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "eslint": "^10.17.0"
+  }
+}
